@@ -25,19 +25,23 @@ jobs:
         run: uv sync --locked --no-dev
 
       # Default width keeps the prebuilt Nerd Font base font, so no FontForge is needed.
+      # `--width default` overrides the `"width": "narrow"` in config.json.
       # Normal preset, no ligatures, default width, Nerd Font icons, CN locale, unhinted.
       - name: Build fonts
         run: |
           uv run build.py \
             --normal \
             --no-liga \
+            --width default \
             --nf \
             --format ttf \
             --cjk cn \
             --no-hinted \
             --no-cjk-hinted
 
-      # Rewrite the family name inside every name table and rename the files.
+      # Only swap the family prefix, keeping the project's own naming layout: the RIBBI
+      # styles (Regular/Bold/Italic/Bold Italic) share one family and put the style in
+      # name ID 2, while every other style gets "<family> <style>" plus name ID 16/17.
       - name: Rename font family to MapleMono
         run: |
           uv run python - <<'PY'
