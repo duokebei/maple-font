@@ -1,0 +1,117 @@
+name: Build MapleMono CN (short family name)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-maplemono:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: uv sync --locked --no-dev
+
+      # Narrow Nerd Font builds patch glyphs with FontPatcher, which needs FontForge.
+      - name: Install FontForge
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fontforge python3-fontforge
+          fontforge --version
+
+      # Same options as the release archive MapleMonoNormalNLNR-NF-CN-unhinted.zip:
+      # Normal preset, no ligatures, narrow width, Nerd Font icons, CN locale, unhinted.
+      - name: Build fonts
+        run: |
+          uv run build.py \
+            --normal \
+            --no-liga \
+            --width narrow \
+            --nf \
+            --format ttf \
+            --cjk cn \
+            --no-hinted \
+            --no-cjk-hinted
+
+      # Rewrite the family name inside every name table and rename the files.
+      - name: Rename font family to MapleMono
+        run: |
+          uv run python - <<'PY'
+          from pathlib import Path
+
+          from fontTools.ttLib import TTFont
+
+          OLD_FAMILY = "Maple Mono Normal NL NR NF CN"
+          OLD_COMPACT = "MapleMonoNormalNLNR-NF-CN"
+          NEW_FAMILY = "MapleMono"
+          NEW_COMPACT = "MapleMono"
+          replacements = {OLD_FAMILY: NEW_FAMILY, OLD_COMPACT: NEW_COMPACT}
+
+          directory = Path("fonts/NF-CN")
+          fonts = sorted(directory.glob("*.ttf"))
+          if not fonts:
+              raise SystemExit(f"No TTF font found in {directory}")
+
+          for path in fonts:
+              font = TTFont(path)
+              rewritten = 0
+              for record in list(font["name"].names):
+                  try:
+                      value = record.toUnicode()
+                  except UnicodeDecodeError:
+                      continue
+                  updated = value
+                  for old, new in replacements.items():
+                      updated = updated.replace(old, new)
+                  if updated == value:
+                      continue
+                  font["name"].setName(
+                      updated,
+                      record.nameID,
+                      record.platformID,
+                      record.platEncID,
+                      record.langID,
+                  )
+                  rewritten += 1
+              temporary = path.with_name(path.name + ".tmp")
+              font.save(temporary)
+              font.close()
+              temporary.replace(path)
+              target = path.with_name(path.name.replace(OLD_COMPACT, NEW_COMPACT))
+              if target != path:
+                  path.replace(target)
+              print(f"{path.name} -> {target.name} ({rewritten} name records)")
+
+          for label, check in (("Family", 1), ("Full name", 4), ("PostScript", 6)):
+              font = TTFont(directory / f"{NEW_COMPACT}-Regular.ttf")
+              record = font["name"].getName(
+                  nameID=check, platformID=3, platEncID=1, langID=0x409
+              )
+              print(f"{label}: {record.toUnicode() if record else None}")
+              font.close()
+          PY
+
+      - name: Package archive
+        run: |
+          cp OFL.txt fonts/NF-CN/LICENSE.txt
+          (cd fonts/NF-CN && zip -r "$GITHUB_WORKSPACE/MapleMono-NF-CN-unhinted.zip" .)
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: MapleMono-NF-CN-unhinted
+          path: MapleMono-NF-CN-unhinted.zip
+          if-no-files-found: error
+          retention-days: 7
