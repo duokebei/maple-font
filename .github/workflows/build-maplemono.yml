@@ -24,21 +24,13 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --no-dev
 
-      # Narrow Nerd Font builds patch glyphs with FontPatcher, which needs FontForge.
-      - name: Install FontForge
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends fontforge python3-fontforge
-          fontforge --version
-
-      # Same options as the release archive MapleMonoNormalNLNR-NF-CN-unhinted.zip:
-      # Normal preset, no ligatures, narrow width, Nerd Font icons, CN locale, unhinted.
+      # Default width keeps the prebuilt Nerd Font base font, so no FontForge is needed.
+      # Normal preset, no ligatures, default width, Nerd Font icons, CN locale, unhinted.
       - name: Build fonts
         run: |
           uv run build.py \
             --normal \
             --no-liga \
-            --width narrow \
             --nf \
             --format ttf \
             --cjk cn \
@@ -53,8 +45,8 @@ jobs:
 
           from fontTools.ttLib import TTFont
 
-          OLD_FAMILY = "Maple Mono Normal NL NR NF CN"
-          OLD_COMPACT = "MapleMonoNormalNLNR-NF-CN"
+          OLD_FAMILY = "Maple Mono Normal NL NF CN"
+          OLD_COMPACT = "MapleMonoNormalNL-NF-CN"
           NEW_FAMILY = "MapleMono"
           NEW_COMPACT = "MapleMono"
           replacements = {OLD_FAMILY: NEW_FAMILY, OLD_COMPACT: NEW_COMPACT}
