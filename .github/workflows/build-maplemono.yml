@@ -39,9 +39,8 @@ jobs:
             --no-hinted \
             --no-cjk-hinted
 
-      # Only swap the family prefix, keeping the project's own naming layout: the RIBBI
-      # styles (Regular/Bold/Italic/Bold Italic) share one family and put the style in
-      # name ID 2, while every other style gets "<family> <style>" plus name ID 16/17.
+      # Name ID 1 and 4 get "MapleMono <Style>" so every file is distinguishable, while
+      # name ID 16 and 17 keep the shared "MapleMono" family for apps that group by it.
       - name: Rename font family to MapleMono
         run: |
           uv run python - <<'PY'
@@ -49,12 +48,7 @@ jobs:
 
           from fontTools.ttLib import TTFont
 
-          OLD_FAMILY = "Maple Mono Normal NL NF CN"
-          OLD_COMPACT = "MapleMonoNormalNL-NF-CN"
-          NEW_FAMILY = "MapleMono"
-          NEW_COMPACT = "MapleMono"
-          replacements = {OLD_FAMILY: NEW_FAMILY, OLD_COMPACT: NEW_COMPACT}
-
+          FAMILY = "MapleMono"
           directory = Path("fonts/NF-CN")
           fonts = sorted(directory.glob("*.ttf"))
           if not fonts:
@@ -62,36 +56,45 @@ jobs:
 
           for path in fonts:
               font = TTFont(path)
-              rewritten = 0
-              for record in list(font["name"].names):
-                  try:
-                      value = record.toUnicode()
-                  except UnicodeDecodeError:
-                      continue
-                  updated = value
-                  for old, new in replacements.items():
-                      updated = updated.replace(old, new)
-                  if updated == value:
-                      continue
-                  font["name"].setName(
-                      updated,
-                      record.nameID,
-                      record.platformID,
-                      record.platEncID,
-                      record.langID,
+              name_table = font["name"]
+
+              def get(name_id):
+                  record = name_table.getName(
+                      nameID=name_id, platformID=3, platEncID=1, langID=0x409
                   )
-                  rewritten += 1
+                  return record.toUnicode() if record is not None else None
+
+              def put(value, name_id):
+                  name_table.setName(
+                      value, nameID=name_id, platformID=3, platEncID=1, langID=0x409
+                  )
+
+              style = get(17) or get(2)
+              old_postscript = get(6) or ""
+              family = f"{FAMILY} {style}"
+              postscript = f"{FAMILY}-{style.replace(' ', '')}"
+              put(family, 1)
+              put(family, 4)
+              put(postscript, 6)
+              put(FAMILY, 16)
+              put(style, 17)
+              put(get(3).replace(old_postscript, postscript) if get(3) else "", 3)
+
               temporary = path.with_name(path.name + ".tmp")
               font.save(temporary)
               font.close()
               temporary.replace(path)
-              target = path.with_name(path.name.replace(OLD_COMPACT, NEW_COMPACT))
+              target = path.with_name(f"{postscript}.ttf")
               if target != path:
                   path.replace(target)
-              print(f"{path.name} -> {target.name} ({rewritten} name records)")
+              print(f"{path.name} -> {target.name}: family={family!r}")
 
-          for label, check in (("Family", 1), ("Full name", 4), ("PostScript", 6)):
-              font = TTFont(directory / f"{NEW_COMPACT}-Regular.ttf")
+          for label, check in (
+              ("Family", 1),
+              ("Typographic family", 16),
+              ("PostScript", 6),
+          ):
+              font = TTFont(directory / f"{FAMILY}-Regular.ttf")
               record = font["name"].getName(
                   nameID=check, platformID=3, platEncID=1, langID=0x409
               )
